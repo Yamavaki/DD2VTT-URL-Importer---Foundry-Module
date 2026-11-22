@@ -1,6 +1,23 @@
-# DD2VTT URL Importer 1.9.11 + mod "Exportar para Foundry (Nauren)" 1.0.5 — testes
+# DD2VTT URL Importer 1.10.0 + mod "Exportar para Foundry (Nauren)" 1.0.5 — testes
 
 Ciclo atual: andares (visão entre andares, andares de cima em fade, iluminação global), escadas e elevadores. Marque o que passou e mande o erro do console (F12) do que falhar.
+
+
+## 1.10.0 — arquivo único do Atlas (.atlasvtt)
+
+No Atlas: Modo Batalha → Exportar → **Foundry · arquivo único (módulo)** → Baixar arquivo .atlasvtt.
+
+- [ ] Importar Dungeondraft → escolher (ou arrastar) o `.atlasvtt`: aparece um cartão por andar, com nome, elevação de 3 em 3 m e o selo "do Atlas".
+- [ ] A URL de cada andar já vem preenchida com `atlas/<mapa>/<mapa>-andarN.webp` e a prévia aparece.
+- [ ] As imagens estão em **Data/atlas/<mapa>/** (na Forge, na Biblioteca de Assets).
+- [ ] "Cada quadrado vale" e "Altura de cada andar" vêm do Atlas.
+- [ ] Importar: cena com todos os andares, paredes, janelas e luzes no lugar.
+- [ ] Porta marcada no Atlas como **Só a moldura**: entra com a folha animada da galeria, escolhida pela moldura (mesmo material e cor).
+- [ ] Porta com a folha pintada no Atlas: vira porta comum, **sem** arte animada por cima.
+- [ ] Porta que estava aberta no Atlas já entra aberta.
+- [ ] Luzes marcadas no Atlas como Tocha, Chama, Fadas… tremulam/pulsam no Foundry (opção **Animar as luzes** ligada); com a opção desligada ficam paradas.
+- [ ] Escadas do Atlas viram regiões "Escada" ligando os dois andares; o token troca de andar ao passar.
+- [ ] `.dd2vtt` do Dungeondraft continuam importando como antes.
 
 ## 1.9.11 — botão de andar do token voltou a funcionar
 

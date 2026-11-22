@@ -9,13 +9,14 @@ import { FloorsManager, installLevelHUD, globalLightData } from "./floors.mjs";
 import { installUpperFade, debugUpperFade } from "./upperfade.mjs";
 import { installTokenLevelFix } from "./tokenlevel.mjs";
 import { sightLists } from "./levels.mjs";
+import { isAtlasFile, uploadAtlasImages, atlasFloorFiles, createAtlasStairs } from "./atlas.mjs";
 
 const escHTML = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /** Padrão do Nauren: 1 quadrado = 1 metro. Altura padrão de um andar: 3 m. */
 const DEFAULTS = {
   gridDistance: 1, gridUnits: "m", floorHeight: 3,
-  lightsVisionOnly: true, lightAlpha: 0, lightExtra: 0,
+  lightsVisionOnly: true, lightAlpha: 0, lightExtra: 0, lightAnimate: true,
   mergeDoors: true, frameInset: true, windowMode: "gm", lightWalls: "see",
   seeBelow: true, seeAbove: true, globalLight: false
 };
@@ -72,10 +73,10 @@ function floorCardHTML(index, floorHeight = DEFAULTS.floorHeight) {
     </header>
 
     <label class="ddi-drop">
-      <input type="file" name="file" accept=".dd2vtt,.uvtt,.json" multiple>
+      <input type="file" name="file" accept=".dd2vtt,.uvtt,.json,.atlasvtt" multiple>
       <i class="fa-solid fa-file-import ddi-drop-icon"></i>
       <span class="ddi-drop-text">
-        <span class="ddi-drop-title">Escolher arquivo .dd2vtt</span>
+        <span class="ddi-drop-title">Escolher arquivo .dd2vtt ou .atlasvtt</span>
         <span class="ddi-drop-sub">ou arraste aqui (pode escolher todos os andares de uma vez)</span>
       </span>
     </label>
@@ -159,6 +160,8 @@ async function makeDecorator(input) {
     try { lists[kind] = await Library.load(kind); } catch { lists[kind] = []; }
   }
   return (wall, info) => {
+    // Porta do Atlas com a folha pintada na imagem: fica uma porta comum, sem arte animada por cima.
+    if (info.frameOnly === false) return;
     const style = info.kind === "window" ? input.windowStyle : input.doorStyle;
     const base = style?.art;
     if (!base) return;
@@ -227,6 +230,8 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
           "Ilumina a cena toda, em todos os andares. Dá para trocar depois em “Andares”.")}
         ${toggleHTML("lightsVisionOnly", d.lightsVisionOnly, "Só para visão",
           "Revela a área sem clarear a imagem. Use em mapas que já vêm com luz pintada.")}
+        ${toggleHTML("lightAnimate", d.lightAnimate, "Animar as luzes",
+          "Tocha, vela, fadas… como marcado no Atlas. Mapas do Dungeondraft não trazem animação.")}
         <label class="ddi-field ddi-slider" data-requires-color>
           <span class="ddi-label">Intensidade da cor <output>${d.lightAlpha.toFixed(2)}</output></span>
           <input type="range" name="lightAlpha" min="0" max="1" step="0.05" value="${d.lightAlpha}">
@@ -501,6 +506,9 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
   }
 
   async #onFileChosen(input) {
+    // Arquivo único do Atlas: todos os andares, imagens e escadas de uma vez.
+    const one = input.files?.length === 1 ? input.files[0] : null;
+    if (one && /\.atlasvtt$/i.test(one.name)) return this.#loadAtlas(one);
     // Vários arquivos de uma vez (ex.: todos os andares exportados pelo mod): um cartão por andar.
     if ((input.files?.length ?? 0) > 1) return this.#distributeFiles([...input.files]);
     const card = input.closest(".ddi-floor");
@@ -552,8 +560,46 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
     this.setPosition({ height: "auto" });
   }
 
+  /** Arquivo do Atlas: separa os andares em cartões, envia as imagens e preenche as URLs e as medidas. */
+  async #loadAtlas(file) {
+    let atlas;
+    try { atlas = JSON.parse(await file.text()); } catch { atlas = null; }
+    if (!isAtlasFile(atlas)) return ui.notifications.error("Este .atlasvtt não foi reconhecido. Exporte de novo pelo Atlas (Exportar → Foundry · arquivo único).");
+    if (atlas.floors.length > 1 && (!game.release || game.release.generation < 14)) {
+      return ui.notifications.error("Este mapa tem vários andares e precisa do Foundry V14 (Scene Levels).");
+    }
+    const el = this.element.elements;
+    if (atlas.grid) {
+      if (atlas.grid.distance) el.gridDistance.value = atlas.grid.distance;
+      if (atlas.grid.units) el.gridUnits.value = atlas.grid.units;
+      if (atlas.grid.floorHeight) el.floorHeight.value = atlas.grid.floorHeight;
+    }
+    if (!el.sceneName.value) el.sceneName.value = atlas.name || "";
+    // Recomeça com um cartão só e deixa o distribuidor criar um por andar.
+    const list = this.element.querySelector(".ddi-floors");
+    while (list.children.length > 1) list.lastElementChild.remove();
+    await this.#distributeFiles(atlasFloorFiles(atlas), { quiet: true });
+    // Envia as imagens para o servidor e põe o caminho em cada cartão.
+    const note = ui.notifications.info("Atlas: enviando as imagens dos andares para o Foundry…", { permanent: true });
+    let paths;
+    try { paths = await uploadAtlasImages(atlas); }
+    catch (err) { ui.notifications.error(`Não foi possível enviar as imagens: ${err.message}`); paths = []; }
+    finally { try { ui.notifications.remove?.(note); } catch { /* */ } }
+    const cards = [...list.querySelectorAll(".ddi-floor")];
+    cards.forEach((card, i) => {
+      const url = card.querySelector('input[name="url"]');
+      if (url && paths[i]) { url.value = paths[i]; url.dispatchEvent(new Event("input", { bubbles: true })); url.dispatchEvent(new Event("change", { bubbles: true })); }
+      const chips = card.querySelector(".ddi-chips");
+      if (chips) chips.insertAdjacentHTML("afterbegin", `<span class="ddi-chip is-mod"><i class="fa-solid fa-map"></i>do Atlas</span>`);
+    });
+    this.atlas = { stairs: atlas.stairs ?? [] };
+    const n = this.atlas.stairs.length;
+    ui.notifications.info(`Atlas: ${atlas.floors.length} andar(es) prontos${n ? `, ${n} escada(s) para criar` : ""}. Confira as opções e clique em Importar.`);
+    this.setPosition({ height: "auto" });
+  }
+
   /** Distribui vários .dd2vtt em cartões de andar, na ordem dos andares do Dungeondraft. */
-  async #distributeFiles(files) {
+  async #distributeFiles(files, { quiet = false } = {}) {
     const parsed = await Promise.all(files.map(async (file) => {
       let index = Number.POSITIVE_INFINITY;
       try { index = floorOf(JSON.parse(await file.text())) ?? index; } catch { /* arquivo inválido: vai para o fim */ }
@@ -578,7 +624,7 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
       await this.#onFileChosen(input);
     }
     this.#refreshBottoms();
-    ui.notifications.info(`${parsed.length} andares carregados. Agora cole a URL da imagem de cada um.`);
+    if (!quiet) ui.notifications.info(`${parsed.length} andares carregados. Agora cole a URL da imagem de cada um.`);
   }
 
   static #onAddFloor() {
@@ -617,6 +663,13 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
     submit.classList.add("is-busy");
     try {
       const scene = await importScene(readForm(form, this.art));
+      // Escadas do Atlas: regiões "Trocar de andar" ligando os andares.
+      if (scene && this.atlas?.stairs?.length) {
+        try {
+          const n = await createAtlasStairs(scene, this.atlas.stairs);
+          if (n) ui.notifications.info(`${n} escada(s) do Atlas criada(s).`);
+        } catch (err) { console.warn(`${MODULE_ID} | escadas do Atlas`, err); ui.notifications.warn(`As escadas não foram criadas: ${err.message}`); }
+      }
       if (scene) this.close();
     } catch (err) {
       console.error(`${MODULE_ID} |`, err);
@@ -649,6 +702,7 @@ function readForm(form, art = { door: null, window: null }) {
     seeAbove: el.seeAbove?.checked ?? DEFAULTS.seeAbove,
     globalLight: !!el.globalLight?.checked,
     lightsVisionOnly: el.lightsVisionOnly.checked,
+    lightAnimate: el.lightAnimate?.checked ?? true,
     lightAlpha: num(el.lightAlpha.value, DEFAULTS.lightAlpha),
     lightExtra: num(el.lightExtra.value, 0),
     lightWalls: el.lightWalls?.value ?? DEFAULTS.lightWalls,
@@ -776,6 +830,7 @@ async function importScene(input) {
       doubleThreshold: Number(getSetting("doubleThreshold")) || 1.6,
       decorate,
       lightsVisionOnly: input.lightsVisionOnly,
+      lightAnimate: input.lightAnimate,
       lightAlpha: input.lightAlpha,
       lightExtra: input.lightExtra,
       lightWalls: input.lightWalls
@@ -844,6 +899,7 @@ async function addFloorContent(scene, levelId, uvtt, elevation = 0) {
     doubleThreshold: Number(getSetting("doubleThreshold")) || 1.6,
     decorate: await makeDecorator(input),
     lightsVisionOnly: DEFAULTS.lightsVisionOnly,
+    lightAnimate: DEFAULTS.lightAnimate,
     lightAlpha: DEFAULTS.lightAlpha,
     lightExtra: 0,
     lightWalls: DEFAULTS.lightWalls

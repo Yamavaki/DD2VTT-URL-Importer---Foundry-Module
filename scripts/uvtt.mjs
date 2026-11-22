@@ -247,12 +247,13 @@ export function shouldReverse(interior, openSide) {
  * @param {Function} opts.decorate     (wallData, info) => void, para pôr arte/animação/som
  * @param {boolean} opts.lightsVisionOnly  luz só revela/dá visão, não pinta nem clareia a imagem
  * @param {number}  opts.lightAlpha    intensidade da cor (0–1) quando não é só visão
+ * @param {boolean} opts.lightAnimate  usa a animação que vier no arquivo (Atlas: tocha, chama, fadas…)
  * @param {number}  opts.lightExtra    metros a mais na luz fraca (a forte acompanha na proporção)
  */
 export function convertFloor(uvtt, gridSize, {
   gridDistance = 1, elevation = 0, levelId = null,
   mergeDoors = true, windows = "static", windowsOpen = false, openSide = "out", windowOpenSide = null, frameInset = true, doubleThreshold = 1.6, decorate = null,
-  lightsVisionOnly = true, lightAlpha = 0, lightExtra = 0, lightWalls = "see"
+  lightsVisionOnly = true, lightAlpha = 0, lightExtra = 0, lightWalls = "see", lightAnimate = true
 } = {}) {
   const origin = uvtt.resolution.map_origin ?? { x: 0, y: 0 };
   const px = (p) => [Math.round((p.x - origin.x) * gridSize), Math.round((p.y - origin.y) * gridSize)];
@@ -333,7 +334,9 @@ export function convertFloor(uvtt, gridSize, {
     const isDouble = opening >= doubleThreshold;
     if (isDouble) stats.doubles++;
     const info = { kind, index, length, opening, double: isDouble, interior, reversed: reverse,
-      frame: portal.nauren?.texture ?? null, measured: measured > 0 };
+      frame: portal.nauren?.texture ?? null, measured: measured > 0,
+      // Atlas: frameOnly false = a folha da porta já está pintada na imagem (não pôr arte animada por cima)
+      frameOnly: portal.nauren?.frameOnly ?? null };
 
     let wall;
     if (kind === "window" && windowMode === "static") {
@@ -348,7 +351,7 @@ export function convertFloor(uvtt, gridSize, {
       };
       info.animated = true;
     } else {
-      wall = { c, door: DOOR.DOOR, ds: DOOR_STATE.CLOSED, ...lv };
+      wall = { c, door: DOOR.DOOR, ds: portal.nauren?.open ? DOOR_STATE.OPEN : DOOR_STATE.CLOSED, ...lv };
       info.kind = "door";
       info.animated = true;
     }
@@ -367,6 +370,12 @@ export function convertFloor(uvtt, gridSize, {
       Object.assign(config, { color: null, alpha: 0, luminosity: 0.5 });
     } else {
       Object.assign(config, { color: parseColor(l.color), alpha: Math.min(Math.max(Number(lightAlpha) || 0, 0), 1) });
+    }
+    // Atlas: animação da luz (tocha, chama, fadas…), com velocidade e intensidade de 1 a 10.
+    const anim = l.nauren?.animation;
+    if (lightAnimate && anim?.type) {
+      const n = (v) => Math.min(Math.max(Math.round(Number(v) || 5), 1), 10);
+      config.animation = { type: String(anim.type), speed: n(anim.speed), intensity: n(anim.intensity), reverse: false };
     }
     return {
       x, y, elevation,

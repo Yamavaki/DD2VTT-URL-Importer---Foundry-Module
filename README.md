@@ -3,6 +3,7 @@
 Importa mapas do Dungeondraft (`.dd2vtt` / `.uvtt`) para o Foundry VTT V14 usando uma **URL externa** para a imagem do mapa (Imgur, Google Drive, Biblioteca de Assets da Forge...), para não ocupar espaço no servidor. Reescala a grade sozinho.
 
 ## O que faz
+- **Mapas do Atlas (`.atlasvtt`)**: um arquivo só com todos os andares, as imagens, paredes, portas (com a moldura), janelas, luzes e escadas. As luzes vêm com a animação marcada no Atlas (tocha, chama, fadas…). O módulo envia as imagens para o servidor do Foundry (pasta `atlas/<mapa>/`, ou a Biblioteca de Assets na Forge), preenche os andares e cria as escadas. Não precisa de Imgur.
 - Paredes, portas, janelas e luzes do `.dd2vtt`; portas e janelas animadas com artes escolhidas numa galeria (pasta de artes configurável).
 - Vários andares (Scene Levels do V14): um export por andar, visão entre andares e iluminação global.
 - Gerenciador **Andares**: nomes, imagens, chão/teto, quem vê quem, escadas e elevadores (região "Change Level") desenhados por quadrados.
