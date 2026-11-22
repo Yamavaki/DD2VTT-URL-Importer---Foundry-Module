@@ -201,11 +201,12 @@ export async function createAtlasStairs(scene, stairs) {
   const ox = scene.dimensions?.sceneX ?? 0, oy = scene.dimensions?.sceneY ?? 0;
   const data = [];
   for (const s of stairs) {
-    const a = levels[s.from], b = levels[s.to];
-    if (!a || !b || a === b || !s.cells?.length) continue;
+    // levels: escada que passa por vários andares (poço de escada); senão liga só from e to
+    const chosen = (Array.isArray(s.levels) && s.levels.length > 1 ? s.levels : [s.from, s.to]).map((k) => levels[k]).filter(Boolean);
+    if (new Set(chosen).size < 2 || !s.cells?.length) continue;
     const cells = new Set(s.cells.map(([x, y]) => cellKey(x, y)));
     const rects = cellRectsToPixels(cellsToRects(cells), size, ox, oy);
-    data.push(tagAtlas(passageRegionData({ rects, levels: [a, b], kind: s.kind === "elevator" ? "elevator" : "stairs", behaviorType: type, moduleId: MODULE_ID })));
+    data.push(tagAtlas(passageRegionData({ rects, levels: [...new Set(chosen)], kind: s.kind === "elevator" ? "elevator" : "stairs", behaviorType: type, moduleId: MODULE_ID })));
   }
   if (data.length) await scene.createEmbeddedDocuments("Region", data);
   return data.length;
