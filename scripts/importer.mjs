@@ -8,8 +8,8 @@ import { SceneLightsTool } from "./lights.mjs";
 import { FloorsManager, installLevelHUD, globalLightData } from "./floors.mjs";
 import { installUpperFade, debugUpperFade } from "./upperfade.mjs";
 import { installTokenLevelFix } from "./tokenlevel.mjs";
-import { sightLists } from "./levels.mjs";
-import { isAtlasFile, uploadAtlasImages, atlasFloorFiles, createAtlasStairs } from "./atlas.mjs";
+import { sightLists, levelsByHeight, levelIdsOf } from "./levels.mjs";
+import { isAtlasFile, readAtlasFile, uploadAtlasImages, atlasFloorFiles, createAtlasStairs, atlasScenes, tagAtlas, isAtlasDoc, floorSoundsData, soundCounts, SOUND_KINDS, defaultSoundPath } from "./atlas.mjs";
 
 const escHTML = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -160,11 +160,18 @@ async function makeDecorator(input) {
     try { lists[kind] = await Library.load(kind); } catch { lists[kind] = []; }
   }
   return (wall, info) => {
-    // Porta do Atlas com a folha pintada na imagem: fica uma porta comum, sem arte animada por cima.
-    if (info.frameOnly === false) return;
     const style = info.kind === "window" ? input.windowStyle : input.doorStyle;
+    // Som: o escolhido na porta do Atlas; senão o do importador, pelo material da porta (Atlas) ou da moldura.
+    const material = info.material ?? parseFrameName(info.frame)?.material ?? null;
+    const atlasSound = () => {
+      if (info.sound != null) { wall.doorSound = info.sound; return; }
+      const s = resolveSound(style?.sound, material ?? "wood");
+      if (s) wall.doorSound = s;
+    };
+    // Porta do Atlas com a folha pintada na imagem: fica uma porta comum, sem arte animada por cima.
+    if (info.frameOnly === false) { atlasSound(); return; }
     const base = style?.art;
-    if (!base) return;
+    if (!base) { if (info.sound != null || info.material) atlasSound(); return; }
     let entry = style.vary ? pickVariant(base, lists[info.kind] ?? []) : base;
     // Arquivo do mod: a folha acompanha a moldura usada no Dungeondraft (mesmo material e cor).
     if (input.artByFrame && info.frame) {
@@ -172,7 +179,7 @@ async function makeDecorator(input) {
       if (byFrame) { entry = byFrame; info.byFrame = true; }
     }
     wall.animation = { type: style.type || "swing", texture: entry.path, double: !!info.double, duration: 500 };
-    const sound = resolveSound(style.sound, entry.material);
+    const sound = info.sound != null ? info.sound : resolveSound(style.sound, entry.material);
     if (sound) wall.doorSound = sound;
     wall.flags = { ...(wall.flags ?? {}), [MODULE_ID]: { kind: info.kind, art: entry.file,
       ...(info.kind === "window" ? { noGap: !!input.windowStyle?.noGap } : {}) } };
@@ -222,6 +229,28 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
             <span class="ddi-suffix"><input type="number" name="floorHeight" value="${d.floorHeight}" step="any" min="0"><em data-unit>m</em></span>
           </label>
         </div>
+      </section>
+
+      <section class="ddi-card ddi-atlas-card" hidden>
+        <h3 class="ddi-card-title"><i class="fa-solid fa-map"></i> Mapa do Atlas</h3>
+        <label class="ddi-field">
+          <span class="ddi-label">Onde importar</span>
+          <select name="atlasTarget"><option value="">Criar uma cena nova</option></select>
+          <span class="ddi-hint">Atualizar troca as imagens, paredes, portas, janelas, luzes, sons e escadas que vieram do Atlas. Tokens, notas, desenhos, tiles e as configurações da cena ficam como estão.</span>
+        </label>
+        <div data-atlas-update hidden>
+          ${toggleHTML("atlasKeepDoors", true, "Manter o estado das portas", "Portas que não mudaram de lugar continuam abertas, fechadas ou trancadas como estão na cena.")}
+        </div>
+        ${toggleHTML("atlasStairs", true, "Criar as escadas", "Regiões que levam o token ao outro andar.")}
+        <span class="ddi-label">Sons ambiente</span>
+        ${toggleHTML("atlasSoundFire", true, "Fogo", "Tochas, lareiras e fogueiras.")}
+        ${toggleHTML("atlasSoundWater", true, "Água", "Rios, lagos e fontes.")}
+        ${toggleHTML("atlasSoundWind", true, "Vento", "Área aberta do térreo.")}
+        <label class="ddi-field ddi-slider">
+          <span class="ddi-label">Volume dos sons <output>0.50</output></span>
+          <input type="range" name="atlasSoundVolume" min="0" max="1" step="0.05" value="0.5">
+        </label>
+        <span class="ddi-hint">Os arquivos de som ficam nas configurações do módulo (dá para trocar pelos seus). Depois de criados, são sons ambiente comuns: dá para mover, apagar ou mudar o alcance.</span>
       </section>
 
       <section class="ddi-card">
@@ -335,7 +364,7 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
     form.addEventListener("input", (ev) => {
       const t = ev.target;
       if (t.name === "bottom") t.dataset.edited = "1";
-      if (t.name === "lightAlpha") t.closest(".ddi-slider").querySelector("output").textContent = Number(t.value).toFixed(2);
+      if (t.name === "lightAlpha" || t.name === "atlasSoundVolume") t.closest(".ddi-slider").querySelector("output").textContent = Number(t.value).toFixed(2);
       if (t.name === "gridUnits") form.querySelectorAll("[data-unit]").forEach((e) => (e.textContent = t.value || "m"));
     });
     form.addEventListener("change", (ev) => {
@@ -509,6 +538,10 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
     // Arquivo único do Atlas: todos os andares, imagens e escadas de uma vez.
     const one = input.files?.length === 1 ? input.files[0] : null;
     if (one && /\.atlasvtt$/i.test(one.name)) return this.#loadAtlas(one);
+    // Outro tipo de arquivo: some o cartão do Atlas.
+    this.atlas = null;
+    const atlasCard = this.element.querySelector(".ddi-atlas-card");
+    if (atlasCard) atlasCard.hidden = true;
     // Vários arquivos de uma vez (ex.: todos os andares exportados pelo mod): um cartão por andar.
     if ((input.files?.length ?? 0) > 1) return this.#distributeFiles([...input.files]);
     const card = input.closest(".ddi-floor");
@@ -563,7 +596,7 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
   /** Arquivo do Atlas: separa os andares em cartões, envia as imagens e preenche as URLs e as medidas. */
   async #loadAtlas(file) {
     let atlas;
-    try { atlas = JSON.parse(await file.text()); } catch { atlas = null; }
+    try { atlas = await readAtlasFile(file); } catch (err) { console.warn(`${MODULE_ID} | .atlasvtt`, err); atlas = null; }
     if (!isAtlasFile(atlas)) return ui.notifications.error("Este .atlasvtt não foi reconhecido. Exporte de novo pelo Atlas (Exportar → Foundry · arquivo único).");
     if (atlas.floors.length > 1 && (!game.release || game.release.generation < 14)) {
       return ui.notifications.error("Este mapa tem vários andares e precisa do Foundry V14 (Scene Levels).");
@@ -575,14 +608,32 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
       if (atlas.grid.floorHeight) el.floorHeight.value = atlas.grid.floorHeight;
     }
     if (!el.sceneName.value) el.sceneName.value = atlas.name || "";
+    this.atlas = null;
     // Recomeça com um cartão só e deixa o distribuidor criar um por andar.
     const list = this.element.querySelector(".ddi-floors");
     while (list.children.length > 1) list.lastElementChild.remove();
     await this.#distributeFiles(atlasFloorFiles(atlas), { quiet: true });
     // Envia as imagens para o servidor e põe o caminho em cada cartão.
     const note = ui.notifications.info("Atlas: enviando as imagens dos andares para o Foundry…", { permanent: true });
+    // Cartão do Atlas: cena para atualizar (se já foi importado antes), escadas e sons.
+    const card = this.element.querySelector(".ddi-atlas-card");
+    const scenes = atlasScenes(atlas);
+    const sel = el.atlasTarget;
+    sel.innerHTML = `<option value="">Criar uma cena nova</option>` + scenes.map((s) => `<option value="${s.id}">Atualizar a cena “${escHTML(s.name)}”</option>`).join("");
+    if (scenes.length) sel.value = scenes[0].id;
+    const refreshTarget = () => { card.querySelector("[data-atlas-update]").hidden = !sel.value; };
+    sel.onchange = refreshTarget; refreshTarget();
+    const counts = soundCounts(atlas);
+    for (const [kind, name] of [["fire", "atlasSoundFire"], ["water", "atlasSoundWater"], ["wind", "atlasSoundWind"]]) {
+      const box = el[name], row = box.closest(".ddi-toggle");
+      box.disabled = !counts[kind]; box.checked = !!counts[kind];
+      const hint = row.querySelector(".ddi-hint");
+      if (hint) hint.textContent = counts[kind] ? `${counts[kind]} ponto(s) de som no mapa.` : "Nenhum no mapa (ou desligado na exportação do Atlas).";
+    }
+    el.atlasStairs.checked = !!(atlas.stairs?.length); el.atlasStairs.disabled = !atlas.stairs?.length;
+    card.hidden = false;
     let paths;
-    try { paths = await uploadAtlasImages(atlas); }
+    try { paths = await uploadAtlasImages(atlas, () => {}, { stamp: Date.now().toString(36) }); }
     catch (err) { ui.notifications.error(`Não foi possível enviar as imagens: ${err.message}`); paths = []; }
     finally { try { ui.notifications.remove?.(note); } catch { /* */ } }
     const cards = [...list.querySelectorAll(".ddi-floor")];
@@ -592,7 +643,7 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
       const chips = card.querySelector(".ddi-chips");
       if (chips) chips.insertAdjacentHTML("afterbegin", `<span class="ddi-chip is-mod"><i class="fa-solid fa-map"></i>do Atlas</span>`);
     });
-    this.atlas = { stairs: atlas.stairs ?? [] };
+    this.atlas = { id: atlas.id ?? null, stairs: atlas.stairs ?? [], floors: atlas.floors };
     const n = this.atlas.stairs.length;
     ui.notifications.info(`Atlas: ${atlas.floors.length} andar(es) prontos${n ? `, ${n} escada(s) para criar` : ""}. Confira as opções e clique em Importar.`);
     this.setPosition({ height: "auto" });
@@ -662,14 +713,18 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
     submit.disabled = true;
     submit.classList.add("is-busy");
     try {
-      const scene = await importScene(readForm(form, this.art));
-      // Escadas do Atlas: regiões "Trocar de andar" ligando os andares.
-      if (scene && this.atlas?.stairs?.length) {
-        try {
-          const n = await createAtlasStairs(scene, this.atlas.stairs);
-          if (n) ui.notifications.info(`${n} escada(s) do Atlas criada(s).`);
-        } catch (err) { console.warn(`${MODULE_ID} | escadas do Atlas`, err); ui.notifications.warn(`As escadas não foram criadas: ${err.message}`); }
+      const input = readForm(form, this.art);
+      if (this.atlas) {
+        const el = form.elements;
+        input.atlas = {
+          id: this.atlas.id, stairs: el.atlasStairs.checked ? this.atlas.stairs : [],
+          update: el.atlasTarget.value ? game.scenes.get(el.atlasTarget.value) ?? null : null,
+          keepDoors: el.atlasKeepDoors.checked,
+          sounds: { fire: el.atlasSoundFire.checked, water: el.atlasSoundWater.checked, wind: el.atlasSoundWind.checked },
+          volume: Number(el.atlasSoundVolume.value)
+        };
       }
+      const scene = await importScene(input);
       if (scene) this.close();
     } catch (err) {
       console.error(`${MODULE_ID} |`, err);
@@ -732,7 +787,14 @@ async function importScene(input) {
   const supportsLevels = !!Scene.schema.fields.levels;
   if (floors.length > 1 && !supportsLevels) throw new Error("Múltiplos andares exigem Foundry V14.");
 
-  // Lê os arquivos e mede as imagens em paralelo.
+  await prepareFloors(floors);
+  // Atlas: atualizar a cena que já existe em vez de criar outra.
+  if (input.atlas?.update) return updateAtlasScene(input);
+  return createScene(input, supportsLevels);
+}
+
+/** Lê os arquivos de cada andar e mede as imagens (em paralelo). */
+async function prepareFloors(floors) {
   await Promise.all(floors.map(async (f, i) => {
     f.uvtt = JSON.parse(await f.file.text());
     if (!f.uvtt?.resolution?.map_size) throw new Error(`Andar ${i + 1}: arquivo não parece ser .dd2vtt/.uvtt.`);
@@ -748,6 +810,10 @@ async function importScene(input) {
     }
     if (!f.name) f.name = f.uvtt?.nauren?.level?.label || baseName(f.file.name) || `Andar ${i + 1}`;
   }));
+}
+
+async function createScene(input, supportsLevels) {
+  const { floors } = input;
 
   // A grade da cena vem do primeiro andar; todos os andares usam a mesma.
   const ref = floors[0];
@@ -770,7 +836,9 @@ async function importScene(input) {
     grid: { type: CONST.GRID_TYPES.SQUARE, size: grid.gridSize, distance: input.gridDistance, units: input.gridUnits },
     tokenVision: true,
     fog: { exploration: true },
-    ...globalLightData(input.globalLight)
+    ...globalLightData(input.globalLight),
+    // Atlas: lembra de qual mapa veio, para a próxima importação poder atualizar esta cena
+    ...(input.atlas?.id ? { flags: { [MODULE_ID]: { atlasId: input.atlas.id } } } : {})
   };
 
   // Planeja os níveis (V14) ordenados pela elevação.
@@ -814,36 +882,7 @@ async function importScene(input) {
     if (scene.initialLevel?.id !== start && scene._source.initialLevel !== start) await scene.update({ initialLevel: start });
   }
 
-  const decorate = await makeDecorator(input);
-  const total = { walls: 0, doors: 0, windows: 0, merged: 0, lights: 0, inset: 0, doubles: 0, lightWalls: 0 };
-  for (const f of floors) {
-    const { walls, lights, stats } = convertFloor(f.uvtt, grid.gridSize, {
-      gridDistance: input.gridDistance,
-      elevation: f.bottom,
-      levelId: supportsLevels ? f.levelId : null,
-      mergeDoors: input.mergeDoors,
-      windows: input.windows,
-      windowsOpen: input.windowsOpen,
-      openSide: input.doorOpenSide,
-      windowOpenSide: input.windowOpenSide,
-      frameInset: input.frameInset,
-      doubleThreshold: Number(getSetting("doubleThreshold")) || 1.6,
-      decorate,
-      lightsVisionOnly: input.lightsVisionOnly,
-      lightAnimate: input.lightAnimate,
-      lightAlpha: input.lightAlpha,
-      lightExtra: input.lightExtra,
-      lightWalls: input.lightWalls
-    });
-    if (stats.lightWallsIgnored) {
-      ui.notifications.warn(`${f.name || "Andar"}: todas as paredes vieram com “Allow Light”. Tratei como paredes normais — confira se o botão Allow Light da ferramenta de parede ficou ligado no Dungeondraft.`, { permanent: true });
-    }
-    if (walls.length) await scene.createEmbeddedDocuments("Wall", walls);
-    if (lights.length) await scene.createEmbeddedDocuments("AmbientLight", lights);
-    total.walls += walls.length - stats.doors - stats.windows;
-    total.reversed = (total.reversed ?? 0) + stats.reversed;
-    for (const k of ["doors", "windows", "merged", "lights", "inset", "doubles", "lightWalls"]) total[k] += stats[k];
-  }
+  const total = await populateFloors(scene, floors, input, { gridSize: grid.gridSize, supportsLevels });
 
   // Os IDs podem ter mudado na criação: corrige a lista de visão com os IDs reais.
   if (supportsLevels && floors.length > 1 && floors.some((f) => f.planId !== f.levelId)) {
@@ -863,9 +902,141 @@ async function importScene(input) {
     + (total.inset ? ` ${total.inset} encaixada(s) na moldura, ${total.doubles} dupla(s).` : "")
     + (total.lightWalls ? ` ${total.lightWalls} trecho(s) de parede deixando a luz passar.` : "")
     + (total.reversed ? ` ${total.reversed} virada(s) para abrir para ${input.doorOpenSide === "in" ? "dentro" : "fora"}.` : "");
-  ui.notifications.info(`Cena "${scene.name}" criada: ${floors.length} andar(es), ${total.walls} paredes, ${total.doors} portas, ${total.windows} janelas, ${total.lights} luzes.${mergedNote}${scaleNote}`);
+  ui.notifications.info(`Cena "${scene.name}" criada: ${floors.length} andar(es), ${total.walls} paredes, ${total.doors} portas, ${total.windows} janelas, ${total.lights} luzes.${mergedNote}${scaleNote}${atlasNote(total)}`);
   return scene;
 }
+
+const atlasNote = (t) => (t.sounds ? ` ${t.sounds} som(ns) ambiente.` : "") + (t.stairs ? ` ${t.stairs} escada(s).` : "")
+  + (t.locked ? ` ${t.locked} porta(s) trancada(s).` : "") + (t.secret ? ` ${t.secret} secreta(s).` : "") + (t.kept ? ` ${t.kept} porta(s) mantiveram o estado.` : "");
+
+/**
+ * Paredes, portas, janelas, luzes e (Atlas) sons de cada andar, e depois as escadas do Atlas.
+ * @param {object} o { gridSize, supportsLevels, keep: Map chave → ds das portas a manter }
+ */
+async function populateFloors(scene, floors, input, { gridSize, supportsLevels, keep = null }) {
+  const decorate = await makeDecorator(input);
+  const total = { walls: 0, doors: 0, windows: 0, merged: 0, lights: 0, inset: 0, doubles: 0, lightWalls: 0, sounds: 0, stairs: 0, locked: 0, secret: 0, kept: 0 };
+  const atlas = input.atlas ?? null;
+  const ox = scene.dimensions?.sceneX ?? 0, oy = scene.dimensions?.sceneY ?? 0;
+  const paths = Object.fromEntries(Object.entries(SOUND_KINDS).map(([k, v]) => {
+    let p; try { p = getSetting(v.setting); } catch { p = defaultSoundPath(k); }
+    return [k, p];
+  }));
+  for (const f of floors) {
+    const levelId = supportsLevels ? f.levelId : null;
+    const { walls, lights, stats } = convertFloor(f.uvtt, gridSize, {
+      gridDistance: input.gridDistance,
+      elevation: f.bottom,
+      levelId,
+      mergeDoors: input.mergeDoors,
+      windows: input.windows,
+      windowsOpen: input.windowsOpen,
+      openSide: input.doorOpenSide,
+      windowOpenSide: input.windowOpenSide,
+      frameInset: input.frameInset,
+      doubleThreshold: Number(getSetting("doubleThreshold")) || 1.6,
+      decorate,
+      lightsVisionOnly: input.lightsVisionOnly,
+      lightAnimate: input.lightAnimate,
+      lightAlpha: input.lightAlpha,
+      lightExtra: input.lightExtra,
+      lightWalls: input.lightWalls
+    });
+    if (stats.lightWallsIgnored) {
+      ui.notifications.warn(`${f.name || "Andar"}: todas as paredes vieram com “Allow Light”. Tratei como paredes normais — confira se o botão Allow Light da ferramenta de parede ficou ligado no Dungeondraft.`, { permanent: true });
+    }
+    if (ox || oy) {
+      for (const w of walls) w.c = [w.c[0] + ox, w.c[1] + oy, w.c[2] + ox, w.c[3] + oy];
+      for (const l of lights) { l.x += ox; l.y += oy; }
+    }
+    if (atlas) {
+      for (const w of walls) {
+        tagAtlas(w);
+        // Reimportação: a porta que não mudou de lugar fica como o mestre deixou (aberta, fechada, trancada)
+        if (keep && w.door) { const ds = keep.get(doorKey(w.c, levelId)); if (ds !== undefined) { w.ds = ds; total.kept++; } }
+      }
+      for (const l of lights) tagAtlas(l);
+    }
+    if (walls.length) await scene.createEmbeddedDocuments("Wall", walls);
+    if (lights.length) await scene.createEmbeddedDocuments("AmbientLight", lights);
+    if (atlas) {
+      const sounds = floorSoundsData(f.uvtt, { gridSize, gridDistance: input.gridDistance, ox, oy, levelId, elevation: f.bottom, kinds: atlas.sounds, volume: atlas.volume, paths });
+      if (sounds.length) {
+        try { await scene.createEmbeddedDocuments("AmbientSound", sounds); total.sounds += sounds.length; }
+        catch (err) { console.warn(`${MODULE_ID} | sons do Atlas`, err); ui.notifications.warn(`Os sons de "${f.name}" não foram criados: ${err.message}`); }
+      }
+    }
+    total.walls += walls.length - stats.doors - stats.windows;
+    total.reversed = (total.reversed ?? 0) + stats.reversed;
+    for (const k of ["doors", "windows", "merged", "lights", "inset", "doubles", "lightWalls", "locked", "secret"]) total[k] += stats[k] ?? 0;
+  }
+  // Escadas do Atlas: regiões "Trocar de andar" ligando os andares.
+  if (atlas?.stairs?.length && supportsLevels) {
+    try { total.stairs = await createAtlasStairs(scene, atlas.stairs); }
+    catch (err) { console.warn(`${MODULE_ID} | escadas do Atlas`, err); ui.notifications.warn(`As escadas não foram criadas: ${err.message}`); }
+  }
+  return total;
+}
+
+/** Chave de uma porta pela posição (meio da porta, arredondado) e pelo andar. */
+const doorKey = (c, levelId) => `${Math.round((c[0] + c[2]) / 10)}:${Math.round((c[1] + c[3]) / 10)}:${levelId ?? ""}`;
+
+/**
+ * Atlas: atualiza a cena já importada deste mapa. Troca as imagens dos andares e tudo o que veio do Atlas
+ * (paredes, portas, janelas, luzes, sons e escadas); tokens, notas, desenhos, tiles e configurações ficam.
+ */
+async function updateAtlasScene(input) {
+  const { floors } = input;
+  const scene = input.atlas.update;
+  const supportsLevels = !!Scene.schema.fields.levels;
+  const gridSize = scene.grid?.size ?? 100;
+  const ms = floors[0].uvtt.resolution.map_size;
+  // Mesma grade da cena (os tokens não mudam de tamanho); só a área muda se o mapa mudou de tamanho no Atlas.
+  const width = Math.round(ms.x * gridSize), height = Math.round(ms.y * gridSize);
+  const upd = {};
+  if (scene.width !== width) upd.width = width;
+  if (scene.height !== height) upd.height = height;
+  if (Object.keys(upd).length) await scene.update(upd);
+
+  // Andares: o 1º de baixo do arquivo vai no 1º de baixo da cena, e assim por diante. Andares novos são criados em cima.
+  const order = floors.map((f, i) => i).sort((a, b) => floors[a].bottom - floors[b].bottom);
+  if (supportsLevels && scene.levels) {
+    const levels = levelsByHeight(scene.levels);
+    const ups = [], news = [];
+    let top = levels.length ? Math.max(...levels.map((l) => l.elevation?.top ?? (l.elevation?.bottom ?? 0) + input.floorHeight)) : 0;
+    order.forEach((i, k) => {
+      const f = floors[i], lv = levels[k];
+      if (lv) { f.levelId = lv.id; f.bottom = lv.elevation?.bottom ?? f.bottom; ups.push({ _id: lv.id, "background.src": f.url }); }
+      else {
+        f.levelId = foundry.utils.randomID();
+        news.push({ _id: f.levelId, name: f.name, sort: k, elevation: { bottom: top, top: top + input.floorHeight }, background: { src: f.url } });
+        f.bottom = top; top += input.floorHeight;
+      }
+    });
+    if (ups.length) await scene.updateEmbeddedDocuments("Level", ups);
+    if (news.length) {
+      const made = await scene.createEmbeddedDocuments("Level", news, { keepId: true });
+      news.forEach((n, j) => { const f = floors.find((x) => x.levelId === n._id); if (f && made[j]) f.levelId = made[j].id; });
+    }
+    if (levels.length > floors.length) ui.notifications.warn(`A cena tem ${levels.length} andares e o mapa ${floors.length}. Os andares a mais ficaram como estavam.`);
+  } else {
+    await scene.update({ "background.src": floors[order[0]].url });
+  }
+
+  // Portas como o mestre deixou, e então apaga o que veio do Atlas na importação anterior.
+  const keep = input.atlas.keepDoors ? new Map() : null;
+  if (keep) for (const w of scene.walls ?? []) if (w.door && isAtlasDoc(w)) keep.set(doorKey(w.c, levelIdsOf(w)[0] ?? null), w.ds);
+  for (const [type, coll] of [["Wall", "walls"], ["AmbientLight", "lights"], ["AmbientSound", "sounds"], ["Region", "regions"]]) {
+    const ids = (scene[coll]?.contents ?? []).filter(isAtlasDoc).map((d) => d.id);
+    if (ids.length) await scene.deleteEmbeddedDocuments(type, ids);
+  }
+
+  const total = await populateFloors(scene, floors, input, { gridSize, supportsLevels, keep });
+  ui.notifications.info(`Cena "${scene.name}" atualizada: ${floors.length} andar(es), ${total.walls} paredes, ${total.doors} portas, ${total.windows} janelas, ${total.lights} luzes.${atlasNote(total)}`);
+  return scene;
+}
+
+
 
 /**
  * Põe paredes, portas, janelas e luzes de um .dd2vtt num andar que já existe (gerenciador de andares),

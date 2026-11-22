@@ -4,4 +4,4 @@ set -e
 cd "$(dirname "$0")"
 rm -f dist/dd2vtt-url-importer.zip
 mkdir -p dist
-zip -qr dist/dd2vtt-url-importer.zip module.json scripts styles TESTES.md
+zip -qr dist/dd2vtt-url-importer.zip module.json scripts styles sounds TESTES.md

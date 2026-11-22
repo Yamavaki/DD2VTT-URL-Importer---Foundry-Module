@@ -1198,3 +1198,8 @@
 .dd2vtt-url-importer .ddi-floor-sight { margin-top: 8px; }
 .dd2vtt-url-importer.ddi-multi .ddi-floor-sight.ddi-multi-only { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .dd2vtt-url-importer .ddi-floor-sight > .ddi-label { margin: 0; }
+
+/* 1.11: cartão do mapa do Atlas (reimportar, escadas e sons) */
+.dd2vtt-url-importer .ddi-card[hidden],
+.dd2vtt-url-importer [data-atlas-update][hidden] { display: none; }
+.dd2vtt-url-importer .ddi-atlas-card .ddi-label { margin-top: 2px; }

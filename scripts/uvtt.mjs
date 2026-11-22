@@ -117,7 +117,7 @@ export function openingLength(length, tol = 0.02) {
   if (extra <= tol) return length;
   return extra <= 0.5 ? n : length;
 }
-const DOOR_STATE = { CLOSED: 0, OPEN: 1 };             // CONST.WALL_DOOR_STATES
+const DOOR_STATE = { CLOSED: 0, OPEN: 1, LOCKED: 2 };             // CONST.WALL_DOOR_STATES
 
 /**
  * No .dd2vtt não existe "tipo" de portal. A convenção dos importadores:
@@ -336,7 +336,9 @@ export function convertFloor(uvtt, gridSize, {
     const info = { kind, index, length, opening, double: isDouble, interior, reversed: reverse,
       frame: portal.nauren?.texture ?? null, measured: measured > 0,
       // Atlas: frameOnly false = a folha da porta já está pintada na imagem (não pôr arte animada por cima)
-      frameOnly: portal.nauren?.frameOnly ?? null };
+      frameOnly: portal.nauren?.frameOnly ?? null,
+      // Atlas: som escolhido na porta (null = automático pelo estilo do importador) e material (madeira, pedra, metal)
+      sound: portal.nauren?.sound ?? null, material: portal.nauren?.material ?? null };
 
     let wall;
     if (kind === "window" && windowMode === "static") {
@@ -351,7 +353,11 @@ export function convertFloor(uvtt, gridSize, {
       };
       info.animated = true;
     } else {
-      wall = { c, door: DOOR.DOOR, ds: portal.nauren?.open ? DOOR_STATE.OPEN : DOOR_STATE.CLOSED, ...lv };
+      // Atlas: porta secreta (só o mestre vê) e trancada
+      const n = portal.nauren ?? {};
+      wall = { c, door: n.secret ? DOOR.SECRET : DOOR.DOOR, ds: n.locked ? DOOR_STATE.LOCKED : n.open ? DOOR_STATE.OPEN : DOOR_STATE.CLOSED, ...lv };
+      if (n.secret) stats.secret = (stats.secret ?? 0) + 1;
+      if (n.locked) stats.locked = (stats.locked ?? 0) + 1;
       info.kind = "door";
       info.animated = true;
     }

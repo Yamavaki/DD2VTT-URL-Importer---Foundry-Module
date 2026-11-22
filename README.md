@@ -4,6 +4,10 @@ Importa mapas do Dungeondraft (`.dd2vtt` / `.uvtt`) para o Foundry VTT V14 usand
 
 ## O que faz
 - **Mapas do Atlas (`.atlasvtt`)**: um arquivo só com todos os andares, as imagens, paredes, portas (com a moldura), janelas, luzes e escadas. As luzes vêm com a animação marcada no Atlas (tocha, chama, fadas…). O módulo envia as imagens para o servidor do Foundry (pasta `atlas/<mapa>/`, ou a Biblioteca de Assets na Forge), preenche os andares e cria as escadas. Não precisa de Imgur.
+  - **Atualizar a cena**: importando de novo o mesmo mapa, dá para atualizar a cena que já existe em vez de criar outra. Troca as imagens e tudo o que veio do Atlas (paredes, portas, janelas, luzes, sons e escadas); tokens, notas, desenhos, tiles e configurações ficam. As portas que não mudaram de lugar mantêm o estado (opção).
+  - **Portas trancadas e secretas** e o **som de cada porta** vêm do Atlas (ou pelo material: madeira, pedra, metal).
+  - **Sons ambiente** de fogo, água e vento, cada um no andar dele. Os arquivos ficam nas configurações do módulo (os padrões vêm junto, feitos para o módulo em `tools/gerar-sons.py`); dá para desligar cada tipo e mudar o volume na importação.
+  - O `.atlasvtt` vem compactado (zip com as imagens soltas): cerca de 30% menor que a versão com as imagens dentro do JSON. O módulo lê os dois.
 - Paredes, portas, janelas e luzes do `.dd2vtt`; portas e janelas animadas com artes escolhidas numa galeria (pasta de artes configurável).
 - Vários andares (Scene Levels do V14): um export por andar, visão entre andares e iluminação global.
 - Gerenciador **Andares**: nomes, imagens, chão/teto, quem vê quem, escadas e elevadores (região "Change Level") desenhados por quadrados.

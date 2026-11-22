@@ -54,6 +54,13 @@ export function registerSettings() {
     hint: "Aberturas com esse comprimento ou mais viram porta/janela dupla, abrindo do centro.",
     scope: "world", config: true, restricted: true, type: Number, default: 1.6, range: { min: 1, max: 4, step: 0.1 }
   });
+  // Sons ambiente dos mapas do Atlas: um arquivo por tipo (os padrões vêm com o módulo).
+  for (const [key, name, file] of [["soundFire", "Som de fogo (Atlas)", "fogo.ogg"], ["soundWater", "Som de água (Atlas)", "agua.ogg"], ["soundWind", "Som de vento (Atlas)", "vento.ogg"]]) {
+    game.settings.register(MODULE_ID, key, {
+      name, hint: "Arquivo de áudio usado nos sons ambiente criados ao importar um mapa do Atlas. Deixe vazio para não criar esse tipo.",
+      scope: "world", config: true, restricted: true, type: String, default: `modules/${MODULE_ID}/sounds/${file}`, filePicker: "audio"
+    });
+  }
   game.settings.register(MODULE_ID, "doorStyle", { scope: "world", config: false, type: Object, default: DEFAULT_DOOR_STYLE });
   game.settings.register(MODULE_ID, "windowStyle", { scope: "world", config: false, type: Object, default: DEFAULT_WINDOW_STYLE });
 }

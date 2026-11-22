@@ -1,7 +1,21 @@
-# DD2VTT URL Importer 1.10.0 + mod "Exportar para Foundry (Nauren)" 1.0.5 — testes
+# DD2VTT URL Importer 1.11.0 + mod "Exportar para Foundry (Nauren)" 1.0.5 — testes
 
 Ciclo atual: andares (visão entre andares, andares de cima em fade, iluminação global), escadas e elevadores. Marque o que passou e mande o erro do console (F12) do que falhar.
 
+
+
+## 1.11.0 — Atlas: atualizar a cena, portas trancadas/secretas, sons ambiente, arquivo compactado
+
+- [ ] `.atlasvtt` novo (compactado) importa igual ao antigo; o antigo (JSON) continua funcionando.
+- [ ] Importar o mesmo mapa de novo: aparece "Atualizar a cena “…”" já escolhido. Importar: a cena é a mesma (tokens, notas e desenhos no lugar), com as imagens novas.
+- [ ] Mudar uma parede no Atlas e reimportar: a parede antiga some e a nova aparece; paredes desenhadas à mão no Foundry ficam.
+- [ ] Abrir/trancar uma porta no Foundry, reimportar com "Manter o estado das portas": a porta continua como estava. Sem a opção: volta ao estado do Atlas.
+- [ ] Mapa com andar a mais no Atlas: o andar novo é criado em cima; andar a menos: aviso e o andar da cena fica.
+- [ ] Porta marcada **Trancada** no Atlas entra trancada; **Secreta** só aparece para o mestre.
+- [ ] Som escolhido na porta do Atlas é o som da porta; em "Automático", segue o som do importador pelo material (madeira, pedra, metal).
+- [ ] Sons de fogo perto das tochas/lareiras, água em rios/lagos/fontes, vento ao ar livre do térreo; cada um só toca no andar dele e é abafado pelas paredes.
+- [ ] Desligar Fogo/Água/Vento na importação: esse tipo não é criado. Volume muda o volume dos sons criados.
+- [ ] Configurações do módulo → "Som de fogo/água/vento (Atlas)": trocar pelo seu arquivo e importar: usa o seu.
 
 ## 1.10.0 — arquivo único do Atlas (.atlasvtt)
 
