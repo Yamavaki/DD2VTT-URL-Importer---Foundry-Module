@@ -13,6 +13,7 @@ Importa mapas do Dungeondraft (`.dd2vtt` / `.uvtt`) para o Foundry VTT V14 usand
 - Gerenciador **Andares**: nomes, imagens, chão/teto, quem vê quem, escadas e elevadores (região "Change Level") desenhados por quadrados.
 - Andar de cima que some (fade) quando o token passa embaixo ou o mouse passa por cima.
 - Ferramentas **Estilo de portas** e **Luzes da cena**.
+- **Sistemas**: a medida da grade segue o sistema do mundo. Nauren: 1 quadrado = 1 m (andar de 3 m). D&D 5e: 1 quadrado = 5 pés (andar de 10 pés), ou 1,5 m (andar de 3 m) com a opção de unidades métricas do dnd5e ligada. Um `.atlasvtt` exportado para outro sistema usa a medida deste mundo (as artes são feitas para 5 pés por quadrado, então o mapa serve nos dois); dá para mudar em "Cada quadrado vale".
 
 Feito para usar junto com o mod do Dungeondraft **Exportar para Foundry (Nauren)**, que grava no `.dd2vtt` o nome do andar, a moldura de cada porta e as paredes "Allow Light".
 

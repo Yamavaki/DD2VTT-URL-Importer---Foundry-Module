@@ -235,7 +235,7 @@ export function shouldReverse(interior, openSide) {
  * @param {object} uvtt       JSON do arquivo
  * @param {number} gridSize   tamanho da grade da cena (px)
  * @param {object} opts
- * @param {number}  opts.gridDistance  metros por quadrado (Nauren: 1)
+ * @param {number}  opts.gridDistance  medida de um quadrado na unidade da cena (Nauren: 1 m; D&D 5e: 5 pés ou 1,5 m)
  * @param {number}  opts.elevation     elevação do andar (luzes)
  * @param {string}  opts.levelId       nível do V14 ao qual tudo fica preso
  * @param {boolean} opts.mergeDoors    juntar portais sobrepostos (doorframe + door)

@@ -95,7 +95,7 @@ export class SceneLightsTool extends foundry.applications.api.ApplicationV2 {
       <section class="ddi-card">
         <h3 class="ddi-card-title"><i class="fa-solid fa-sliders"></i> Ajuste fino</h3>
         <div class="ddst-seg" role="radiogroup" aria-label="Tipo de ajuste">
-          <label><input type="radio" name="mode" value="add" ${this.op.mode === "add" ? "checked" : ""}><span>Somar metros</span></label>
+          <label><input type="radio" name="mode" value="add" ${this.op.mode === "add" ? "checked" : ""}><span>Somar ${canvas?.scene?.grid?.units === "ft" ? "pés" : canvas?.scene?.grid?.units === "m" || !canvas?.scene?.grid?.units ? "metros" : canvas.scene.grid.units}</span></label>
           <label><input type="radio" name="mode" value="mul" ${this.op.mode === "mul" ? "checked" : ""}><span>Multiplicar</span></label>
           <label><input type="radio" name="mode" value="set" ${this.op.mode === "set" ? "checked" : ""}><span>Definir valor</span></label>
         </div>

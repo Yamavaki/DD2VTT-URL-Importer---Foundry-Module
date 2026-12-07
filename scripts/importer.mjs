@@ -13,9 +13,30 @@ import { isAtlasFile, readAtlasFile, uploadAtlasImages, atlasFloorFiles, createA
 
 const escHTML = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** Padrão do Nauren: 1 quadrado = 1 metro. Altura padrão de um andar: 3 m. */
+/**
+ * Medida padrão pelo sistema do mundo.
+ * - Nauren: 1 quadrado = 1 m, andar de 3 m.
+ * - D&D 5e: 1 quadrado = 5 pés, andar de 10 pés; com "unidades métricas" do dnd5e ligadas, 1,5 m e andar de 3 m.
+ * - Outros sistemas: a grade padrão do sistema (system.json → grid).
+ */
+export function systemDefaults() {
+  const id = game.system?.id;
+  if (id === "dnd5e") {
+    let metric = false;
+    try { metric = !!game.settings.get("dnd5e", "metricLengthUnits"); } catch (e) { /* configuração ausente */ }
+    return metric ? { gridDistance: 1.5, gridUnits: "m", floorHeight: 3, family: "dnd5e" } : { gridDistance: 5, gridUnits: "ft", floorHeight: 10, family: "dnd5e" };
+  }
+  const g = game.system?.grid;
+  if (id && !String(id).startsWith("nauren") && g?.distance) return { gridDistance: g.distance, gridUnits: g.units || "", floorHeight: g.units === "ft" ? 10 : 3, family: id };
+  return { gridDistance: 1, gridUnits: "m", floorHeight: 3, family: "nauren" };
+}
+/** Família do sistema para o qual o Atlas exportou ("nauren", "dnd5e"); arquivos antigos não dizem (eram do Nauren). */
+const fileFamily = (s) => !s ? "nauren" : String(s).startsWith("dnd5e") ? "dnd5e" : String(s);
+
 const DEFAULTS = {
-  gridDistance: 1, gridUnits: "m", floorHeight: 3,
+  get gridDistance() { return systemDefaults().gridDistance; },
+  get gridUnits() { return systemDefaults().gridUnits; },
+  get floorHeight() { return systemDefaults().floorHeight; },
   lightsVisionOnly: true, lightAlpha: 0, lightExtra: 0, lightAnimate: true,
   mergeDoors: true, frameInset: true, windowMode: "gm", lightWalls: "see",
   seeBelow: true, seeAbove: true, globalLight: false
@@ -93,7 +114,7 @@ function floorCardHTML(index, floorHeight = DEFAULTS.floorHeight) {
       </label>
       <label class="ddi-field ddi-narrow">
         <span class="ddi-label">Elevação</span>
-        <span class="ddi-suffix"><input type="number" name="bottom" value="${index * floorHeight}" step="any"><em data-unit>m</em></span>
+        <span class="ddi-suffix"><input type="number" name="bottom" value="${index * floorHeight}" step="any"><em data-unit>${escHTML(DEFAULTS.gridUnits || "m")}</em></span>
       </label>
     </div>
     <div class="ddi-url-preview" hidden>
@@ -226,7 +247,7 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
           </label>
           <label class="ddi-field">
             <span class="ddi-label">Altura de cada andar</span>
-            <span class="ddi-suffix"><input type="number" name="floorHeight" value="${d.floorHeight}" step="any" min="0"><em data-unit>m</em></span>
+            <span class="ddi-suffix"><input type="number" name="floorHeight" value="${d.floorHeight}" step="any" min="0"><em data-unit>${escHTML(d.gridUnits || "m")}</em></span>
           </label>
         </div>
       </section>
@@ -267,7 +288,7 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
         </label>
         <label class="ddi-field">
           <span class="ddi-label">Alcance extra da luz fraca</span>
-          <span class="ddi-suffix"><input type="number" name="lightExtra" value="${d.lightExtra}" step="0.5" min="-20" max="50"><em data-unit>m</em></span>
+          <span class="ddi-suffix"><input type="number" name="lightExtra" value="${d.lightExtra}" step="0.5" min="-20" max="50"><em data-unit>${escHTML(d.gridUnits || "m")}</em></span>
           <span class="ddi-hint">Soma em todas as luzes (a forte acompanha). Depois dá para ajustar em “Luzes da cena”.</span>
         </label>
         <label class="ddi-field">
@@ -602,11 +623,22 @@ class DD2VTTImporter extends foundry.applications.api.ApplicationV2 {
       return ui.notifications.error("Este mapa tem vários andares e precisa do Foundry V14 (Scene Levels).");
     }
     const el = this.element.elements;
-    if (atlas.grid) {
+    // Medida: a do arquivo quando ele foi exportado para o mesmo sistema deste mundo; senão a do sistema do mundo
+    // (as artes da Forgotten Adventures são feitas para 5 pés por quadrado, então o mapa serve nos dois).
+    const sys = systemDefaults();
+    const known = sys.family === "nauren" || sys.family === "dnd5e";
+    if (atlas.grid && (!known || fileFamily(atlas.system) === sys.family)) {
       if (atlas.grid.distance) el.gridDistance.value = atlas.grid.distance;
       if (atlas.grid.units) el.gridUnits.value = atlas.grid.units;
       if (atlas.grid.floorHeight) el.floorHeight.value = atlas.grid.floorHeight;
+    } else {
+      el.gridDistance.value = sys.gridDistance; el.gridUnits.value = sys.gridUnits; el.floorHeight.value = sys.floorHeight;
+      if (atlas.grid?.distance && (atlas.grid.distance !== sys.gridDistance || (atlas.grid.units || "m") !== sys.gridUnits)) {
+        ui.notifications.info(`O mapa foi exportado com ${atlas.grid.distance} ${atlas.grid.units || "m"} por quadrado; usando ${sys.gridDistance} ${sys.gridUnits} deste mundo. Dá para mudar em "Cada quadrado vale".`);
+      }
     }
+    el.gridUnits.dispatchEvent(new Event("input", { bubbles: true }));
+    el.floorHeight.dispatchEvent(new Event("change", { bubbles: true }));
     if (!el.sceneName.value) el.sceneName.value = atlas.name || "";
     this.atlas = null;
     // Recomeça com um cartão só e deixa o distribuidor criar um por andar.

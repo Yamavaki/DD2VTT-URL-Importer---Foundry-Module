@@ -4,6 +4,14 @@ Ciclo atual: andares (visão entre andares, andares de cima em fade, iluminaçã
 
 
 
+## 1.12.0 — D&D 5e
+
+- [ ] Mundo dnd5e (unidades em pés): o importador abre com "Cada quadrado vale 5 ft" e andar de 10 ft.
+- [ ] Mundo dnd5e com "unidades métricas" ligadas: abre com 1,5 m e andar de 3 m.
+- [ ] Mundo Nauren: continua 1 m e andar de 3 m.
+- [ ] `.atlasvtt` exportado no Atlas como "D&D 5e" num mundo dnd5e: usa a medida do arquivo. Um `.atlasvtt` do Nauren num mundo dnd5e: aviso e usa 5 pés.
+- [ ] Mapa importado no dnd5e: o token Médio ocupa 1 quadrado, o raio das luzes bate com o Atlas (em quadrados), e a régua mede 5 pés por quadrado.
+
 ## 1.11.0 — Atlas: atualizar a cena, portas trancadas/secretas, sons ambiente, arquivo compactado
 
 - [ ] `.atlasvtt` novo (compactado) importa igual ao antigo; o antigo (JSON) continua funcionando.
